@@ -9,6 +9,10 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
+import os 
+import sys 
+
+sys.path.append(os.path.abspath(".."))
 from verivote import protocole as P
 from verivote.__main__ import main
 from verivote.audit import auditer

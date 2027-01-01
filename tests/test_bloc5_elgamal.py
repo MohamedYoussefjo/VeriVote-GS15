@@ -2,6 +2,10 @@
 
 import unittest
 
+import os 
+import sys 
+
+sys.path.append(os.path.abspath(".."))
 import libgs15 as gs
 
 # Petit domaine de la section 8 : p = 23, q = 11, g = 2 (2 est d'ordre 11 modulo 23).

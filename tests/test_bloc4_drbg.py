@@ -2,6 +2,10 @@
 
 import unittest
 
+import os 
+import sys 
+
+sys.path.append(os.path.abspath(".."))
 import libgs15 as gs
 
 

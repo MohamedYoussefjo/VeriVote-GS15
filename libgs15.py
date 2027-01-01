@@ -56,6 +56,7 @@ def entier_vers_octets(n: int, longueur: int = None) -> bytes:
 
 def pgcd(a: int, b: int) -> int:
     """Plus grand commun diviseur (algorithme d'Euclide)."""
+    """ en utilisant PGCD(a,b)=PGCD(b,a mod b)""" 
     a, b = abs(a), abs(b)
     while b:
         a, b = b, a % b
@@ -136,7 +137,8 @@ PETITS_PREMIERS = _crible_eratosthene(5000)
 
 
 def _temoin_compose(n: int, a: int, d: int, s: int) -> bool:
-    """Vrai si la base a prouve que n est composé (n - 1 = 2^s * d, d impair)."""
+    """Vrai si la base a prouve que n est composé (n - 1 = 2^s * d, d impair).
+    on cherche si l'entier est composé dans la base a ou pas ?  sis x= 1 ou n-1 donc c'est pas composé """
     x = exp_mod(a, d, n)
     if x == 1 or x == n - 1:
         return False
@@ -149,12 +151,12 @@ def _temoin_compose(n: int, a: int, d: int, s: int) -> bool:
 
 def miller_rabin(n: int, bases=None) -> bool:
     """Test de primalité de Miller-Rabin.
-
     - miller_rabin(n, bases) : teste exactement les bases données ;
     - miller_rabin(n) : NB_BASES_MR bases (les 12 premiers nombres premiers, qui
       suffisent à prouver la primalité pour n < 3,3e24, puis des bases au hasard).
     Un nombre composé passe une base au hasard avec une probabilité <= 1/4.
-    """
+    faire des division successives jusqu'a avoir n-1 = 2 puissance s * (nombre impair )
+ avec s le nombre de divisions pour avoir le d     """
     if n < 2:
         return False
     if bases is None:
@@ -201,7 +203,8 @@ def _crible_progression(depart: int, pas: int, taille: int, residus_interdits):
 
 
 def generer_premier(bits: int, blum: bool = False) -> int:
-    """Nombre premier de exactement `bits` bits ; si blum, premier ≡ 3 (mod 4)."""
+    """Nombre premier de exactement `bits` bits ; si blum, premier ≡ 3 (mod 4).
+    ici lambda (0,) returne ce tuple donc ooon cherche les nombre avec reste 0 mod pr a degager facile """
     if bits < 8:
         raise ValueError("taille trop petite")
     pas = 4 if blum else 2
@@ -222,7 +225,7 @@ def generer_premier(bits: int, blum: bool = False) -> int:
 
 
 def generer_premier_sur(bits: int):
-    """Premier sûr : renvoie (p, q) avec p = 2q + 1, p et q premiers, p sur `bits` bits.
+    """Premier sûr (safe prime) : renvoie (p, q) avec p = 2q + 1, p et q premiers, p sur `bits` bits.
 
     On crible en même temps q et p = 2q + 1 : q est éliminé si q ≡ 0 (mod pr)
     ou si 2q + 1 ≡ 0 (mod pr), c'est-à-dire q ≡ (pr - 1)/2 (mod pr).
@@ -254,7 +257,7 @@ def generer_premier_sur(bits: int):
 # ============================================================================
 #
 # Différences avec l'AES : corps GF(2^8) défini par 0x11D (au lieu de 0x11B),
-# S-box S(x) = rotl8(x^-1, 1) xor 0x5A, ShiftRows avec des décalages 1, 2, 3, 0.
+# S-box S(x) = rotl8(x^-1, 1) xor 0x5A, ShiftRows avec des décalages 1, 2, 3, 0 car 4 mod 4 est 0 .
 # Le reste (MixColumns, cadencement de clé, nombre de tournées) suit l'AES-128.
 
 POLYNOME_GS = 0x11D
@@ -311,7 +314,7 @@ def _construire_sbox():
 SBOX, INV_SBOX = _construire_sbox()
 
 
-def _construire_rcon():
+def _construire_rcon(): # Round constants pour generer des nombres pour eviter que les clés ont un pattern simple ou des relations tres simplés  en ajoutant des nouvelles valuers au key schedule de AES
     """Constantes de tournée : Rcon[1] = 1, Rcon[i+1] = 2 * Rcon[i] dans GF(2^8)/0x11D."""
     rcon = [0, 1]
     for _ in range(9):
@@ -319,16 +322,11 @@ def _construire_rcon():
     return rcon
 
 
-RCON = _construire_rcon()  # RCON[1..10]
-
+RCON = _construire_rcon()  # RCON[1..10]  une pour chaque clé de tourné car on a 10 tourné d'apes MR cogranne 
 
 def _table_mul(c: int):
     """Table des produits par la constante c (accélère MixColumns)."""
     return [gf_mul(c, x) for x in range(256)]
-
-
-# Matrice de MixColumns (identique à l'AES), première ligne d'une matrice circulante.
-MIX = (2, 3, 1, 1)
 
 
 def _inverser_matrice_gf(m):
@@ -360,6 +358,7 @@ def _matrice_circulante(premiere_ligne):
 # matrices, tous les termes (2·0E, 3·0B, 0D, 09...) sont de degré < 8 : aucune
 # réduction par le polynôme n'intervient, l'identité est vraie dans tout GF(2^8).
 # Le test MixColumns(InvMixColumns(x)) = x le vérifie.
+MIX = (0x02, 0x03, 0x01, 0x01)
 INV_MIX = tuple(_inverser_matrice_gf(_matrice_circulante(MIX))[0])
 
 _MUL_MIX = [_table_mul(c) for c in MIX]
@@ -401,8 +400,16 @@ def _melanger_colonnes(etat, tables):
 def expansion_cle(cle: bytes):
     """Cadencement de clé AES-128 (RotWord, SubWord, Rcon) avec la S-box GS.
 
-    Renvoie 11 clés de tournée de 16 octets, rangées comme l'état (colonne par colonne).
-    """
+    Renvoie 11 clés de tournée de 16 octets, rangées comme l'état (colonne par colonne)."""
+
+    """On effectue les trois opérations spéciales dans cet ordre :
+1. RotWord : rotation du mot d'un octet vers la gauche.
+2. SubWord : remplacement de chaque octet avec la S-Box.
+3. Rcon : XOR du premier octet avec la constante de tour. sinon on utilise directement le mot precedent 
+W_i =W_{i-4} XOR SubWord(RotWord(W_{i-1})) XOR  Rcon, si  i % 4 =0
+                    OR 
+W_i =W_{i-4} XOR W_{i-1}, si  i % 4 different 0
+""" 
     if len(cle) != 16:
         raise ValueError("la clé AES-GS-128 fait 16 octets")
     mots = [list(cle[4 * i:4 * i + 4]) for i in range(4)]
@@ -428,7 +435,7 @@ class AESGS128:
             raise ValueError("un bloc fait 16 octets")
         cles = self.cles_tournees
         # Tournée initiale : AddRoundKey.
-        etat = [b ^ k for b, k in zip(bloc, cles[0])]
+        etat = [b ^ k for b, k in zip(bloc, cles[0])] 
         # 9 tournées : SubBytes, ShiftRows, MixColumns, AddRoundKey.
         for t in range(1, 10):
             etat = [SBOX[etat[i]] for i in SHIFT]          # SubBytes + ShiftRows
@@ -459,25 +466,26 @@ def aes_ctr(cle: bytes, nonce: bytes, donnees: bytes) -> bytes:
     """
     if len(nonce) != 8:
         raise ValueError("le nonce CTR fait 8 octets")
-    aes = AESGS128(cle)
+    aes = AESGS128(cle) #generation des clés K0 a k10
     sortie = bytearray()
     for i in range(0, len(donnees), 16):
-        flux = aes.chiffrer_bloc(nonce + (i // 16).to_bytes(8, "big"))
-        morceau = donnees[i:i + 16]
-        sortie += bytes(x ^ y for x, y in zip(morceau, flux))
-    return bytes(sortie)
+        flux = aes.chiffrer_bloc(nonce + (i // 16).to_bytes(8, "big")) # concatenation du Nonce avec le compteur selon la valeur i// 16 qu'on converti en 8 bytes avec big endian puis on les chiffre avec notre AES
+        morceau = donnees[i:i + 16] 
+        sortie += bytes(x ^ y for x, y in zip(morceau, flux)) # on fait le xor du message avec le bloc chiffré 
+    return bytes(sortie) #notre resultat final ou message chiffré 
 
 
-def bourrage_pkcs7(donnees: bytes) -> bytes:
+def bourrage_pkcs7(donnees: bytes) -> bytes: # completer les données pour qu'il soit des blocs de 16 octets si on a multiple de 16  (bourrage)
+    # on ajoute un bloc entier de 10 10 10 sinon on ajoute le reste a ajouter 
     n = 16 - len(donnees) % 16
     return donnees + bytes([n]) * n
 
 
-def retirer_pkcs7(donnees: bytes) -> bytes:
+def retirer_pkcs7(donnees: bytes) -> bytes: 
     if not donnees or len(donnees) % 16:
         raise ValueError("longueur invalide")
-    n = donnees[-1]
-    if not 1 <= n <= 16 or donnees[-n:] != bytes([n]) * n:
+    n = donnees[-1] # le dernier octet indique combien d'octets de bourrage ont été ajoutés il faut le prendre du coup  (debourrage)
+    if not 1 <= n <= 16 or donnees[-n:] != bytes([n]) * n: # Le bourrage doit donc contenir entre 1 et 16 octets.  donc n numero octets ajouté et on met dans cahque octet le numero n
         raise ValueError("bourrage invalide")
     return donnees[:-n]
 
@@ -490,7 +498,7 @@ def aes_ecb_chiffrer(cle: bytes, donnees: bytes) -> bytes:
     return b"".join(aes.chiffrer_bloc(donnees[i:i + 16]) for i in range(0, len(donnees), 16))
 
 
-def aes_cbc_chiffrer(cle: bytes, iv: bytes, donnees: bytes) -> bytes:
+def aes_cbc_chiffrer(cle: bytes, iv: bytes, donnees: bytes) -> bytes: # bloc 1 xor avec Iv puis on chiffre on aurea c1 puis c1 xor bloc 2 puis on le chiffre jusqu'a dernier bloc
     """Mode CBC avec bourrage PKCS#7 : C_i = E_k(P_i xor C_{i-1}), C_0 = IV."""
     if len(iv) != 16:
         raise ValueError("l'IV fait 16 octets")
@@ -522,19 +530,19 @@ def aes_cbc_dechiffrer(cle: bytes, iv: bytes, chiffre: bytes) -> bytes:
 
 IV_HASH = b"GS15-Hash-128-v1"
 
-
-def bourrage_md(message: bytes) -> bytes:
+ 
+def bourrage_md(message: bytes) -> bytes: # merkle damgard 
     """Bourrage « MD strengthening » : 0x80, des zéros, puis la longueur en bits sur
     8 octets ; le total est multiple de 16. Un message déjà aligné reçoit un bloc entier."""
     longueur_bits = (8 * len(message)) & 0xFFFFFFFFFFFFFFFF
-    bourre = message + b"\x80"
-    bourre += b"\x00" * ((8 - len(bourre)) % 16)
-    return bourre + longueur_bits.to_bytes(8, "big")
+    bourre = message + b"\x80" # ici on marque le debut du bourrage 
+    bourre += b"\x00" * ((8 - len(bourre)) % 16) # le nombre de 0 qu'on va ajouter a la fin 
+    return bourre + longueur_bits.to_bytes(8, "big") # ajout finale longuer des bits calculé dans la fin 
 
 
 def hash_gs(message: bytes) -> bytes:
-    """HASH-GS-128 : H_0 = IV, H_i = E_{H_(i-1)}(M_i) xor M_i ; empreinte de 16 octets.
-
+    """HASH-GS-128 : H_0 = IV, 
+    H_i = E_{H_(i-1)}(M_i) xor M_i ; empreinte de 16 octets.
     Le bloc de message est chiffré sous la clé H_(i-1) (construction MMO) : le xor
     final rend la fonction de compression difficile à inverser.
     """
@@ -554,16 +562,19 @@ def hash_gs_hex(message: bytes) -> str:
 
 
 def hmac_gs(cle: bytes, message: bytes) -> bytes:
-    """HMAC-GS = H((K xor opad) || H((K xor ipad) || m)), blocs de 16 octets."""
+    """HMAC-GS = H((K xor opad) || H((K xor ipad) || m)), blocs de 16 octets.  on hash interne puis on concatene et on hash le tout 
+    - ipad : constante 0x36 répétée.
+    - opad : constante 0x5C répétée  """
     if len(cle) > 16:
         cle = hash_gs(cle)
-    cle = cle.ljust(16, b"\x00")
+    cle = cle.ljust(16, b"\x00") # expand pour avoir 16 octets 
     interne = hash_gs(bytes(b ^ 0x36 for b in cle) + message)
     return hash_gs(bytes(b ^ 0x5C for b in cle) + interne)
 
 
 def comparer_constant(a: bytes, b: bytes) -> bool:
-    """Comparaison sans sortie anticipée (évite une fuite par le temps de calcul)."""
+    """Comparaison sans sortie anticipée (évite une fuite par le temps de calcul). sans arreter si on truve une difference 
+    car si on fait stop c'est une information qu'il ya une difference """
     if len(a) != len(b):
         return False
     diff = 0
@@ -573,11 +584,12 @@ def comparer_constant(a: bytes, b: bytes) -> bool:
 
 
 # ============================================================================
-# BLOC 4 : KDF-GS ET DRBG-GS
+# BLOC 4 : KDF-GS ET DRBG-GS ( key derivation function )
 # ============================================================================
 
 def kdf(graine: bytes, longueur: int) -> bytes:
-    """KDF-GS (type MGF1) : H(graine || 0) || H(graine || 1) || ..., compteur sur 32 bits."""
+    """KDF-GS (type MGF1) : H(graine || 0) || H(graine || 1) || ..., compteur sur 32 bits.
+       """
     if longueur < 0:
         raise ValueError("longueur négative")
     sortie = bytearray()
@@ -585,10 +597,11 @@ def kdf(graine: bytes, longueur: int) -> bytes:
     while len(sortie) < longueur:
         sortie += hash_gs(graine + compteur.to_bytes(4, "big"))
         compteur += 1
-    return bytes(sortie[:longueur])
+    return bytes(sortie[:longueur]) #conservation de la longuer demandé si on dépasse 
 
 
-def generer_module_blum(bits: int) -> int:
+def generer_module_blum(bits: int) -> int: #utilisé comme  le générateur pseudo-aléatoire Blum Blum Shub (BBS).  
+    """p congru  3 mod 4"""
     """Entier de Blum n = p*q avec p ≡ q ≡ 3 (mod 4), de `bits` bits environ."""
     p = generer_premier(bits // 2, blum=True)
     while True:
@@ -600,14 +613,16 @@ def generer_module_blum(bits: int) -> int:
 class DRBG_GS:
     """Générateur pseudo-aléatoire déterministe : Blum-Blum-Shub modifié.
 
-    État s <- s^2 mod n ; chaque appel sort l'octet de poids faible de s (le BBS
-    d'origine ne sort qu'un bit). Semence s_0 = H(nonce) mod n. Re-semence
+    État s(i+1) <- s^2(i) mod n ; chaque appel sort l'octet de poids faible de s (le BBS
+    d'origine ne sort qu'un bit). Semence s_0 = H(nonce) mod n puis mise a jour de l'etat puis s & 0xFF pour 
+    recuperer l'octet du poids plus faible . 
+    Re-semence
     automatique toutes les 2^16 sorties ; les compteurs sont gardés (traçabilité).
     """
 
-    INTERVALLE_RESEMENCE = 1 << 16
-
-    def __init__(self, n: int, nonce: bytes):
+    INTERVALLE_RESEMENCE = 1 << 16 #QUI EST egale a 2 puissance 16 car on shift gauche donc on ajoute 16 0 a droite de 1 
+#drbg = DRBG_GS(77, b"mon_nonce") on declanche directement _init_ initialisation de l'objet  (constructeur )
+    def __init__(self, n: int, nonce: bytes): #ici le nonce est la graine number used once 
         if n < 15 or n % 2 == 0:
             raise ValueError("module BBS invalide")
         self.n = n
@@ -617,14 +632,14 @@ class DRBG_GS:
         self.journal = []               # trace des (re)semences
         self._semer(nonce)
 
-    def _semer(self, nonce: bytes):
+    def _semer(self, nonce: bytes): #ici ce fait la transofrmation du nonce en etat initiale s0 avec pgcd ( s , n) == 1
         self.nonce = nonce
         s = octets_vers_entier(hash_gs(nonce)) % self.n
         # On évite les états dégénérés (0, 1, ou non premier avec n).
         compteur = 0
         while s < 2 or pgcd(s, self.n) != 1:
             compteur += 1
-            s = octets_vers_entier(hash_gs(nonce + compteur.to_bytes(4, "big"))) % self.n
+            s = octets_vers_entier(hash_gs(nonce + compteur.to_bytes(4, "big"))) % self.n # on repete jusqu'a trouvé un etat valide 
         self.s = s
         self.sorties_depuis_semence = 0
         self.journal.append(("semence", self.nb_appels, hash_gs_hex(nonce)))
@@ -632,6 +647,8 @@ class DRBG_GS:
     def resemer(self, nouveau_nonce: bytes = None):
         """Nouvelle semence. Sans argument, elle est dérivée de l'ancien nonce, du
         compteur et de l'état, ce qui garde le générateur déterministe."""
+        # on ffait concaterner anicer nonce + "resemence" + etat actuel + nombre de resemences puis on hash pour avoir le nouveau nonce
+        # puis on appele semer pour faire la meme demarche 
         self.nb_resemences += 1
         if nouveau_nonce is None:
             nouveau_nonce = hash_gs(self.nonce + b"resemence"
@@ -639,32 +656,33 @@ class DRBG_GS:
                                     + entier_vers_octets(self.s, taille_octets(self.n)))
         self._semer(nouveau_nonce)
 
-    def octet(self) -> int:
+    def octet(self) -> int: # produit un seul octet aleatoire a l'appel 
         if self.sorties_depuis_semence >= self.INTERVALLE_RESEMENCE:
             self.resemer()
         self.s = (self.s * self.s) % self.n
         self.nb_appels += 1
         self.sorties_depuis_semence += 1
-        return self.s & 0xFF
+        return self.s & 0xFF #on recupere les 8 bits de poits le plus faible
 
     def octets(self, k: int) -> bytes:
-        return bytes(self.octet() for _ in range(k))
+        return bytes(self.octet() for _ in range(k)) #generation de K octes souhaités 
 
     def entier_borne(self, mini: int, maxi: int) -> int:
-        """Entier uniforme dans [mini, maxi], par rejet (pas de biais du modulo)."""
+        """Entier uniforme dans [mini, maxi], par rejet (pas de biais du modulo).
+        genereer un entier pseudo aleatoire en tre deux liites comprises"""
         if maxi < mini:
             raise ValueError("intervalle vide")
         etendue = maxi - mini
         if etendue == 0:
             return mini
-        bits = etendue.bit_length()
-        nb_octets = (bits + 7) // 8
-        masque = (1 << bits) - 1
+        bits = etendue.bit_length() #nombre de bits pour representer l'entier 
+        nb_octets = (bits + 7) // 8 #car ici pour arrondir veres le haut on fait bits + 8 -1 // 8 qui sera bits + 7 // 8 
+        masque = (1 << bits) - 1 # pour conserver que les bits bits de poids plus faibles 
         while True:
             v = octets_vers_entier(self.octets(nb_octets)) & masque
             if v <= etendue:
                 return mini + v
-
+ # pour obtenir unformement de s valeurs entre  min et MAX 
 
 def nouveau_drbg(n: int, graine: bytes = None) -> DRBG_GS:
     """DRBG semé par une graine donnée (reproductible) ou par l'aléa du système."""
@@ -678,13 +696,13 @@ def nouveau_drbg(n: int, graine: bytes = None) -> DRBG_GS:
 # ============================================================================
 
 class Domaine:
-    """Paramètres publics communs : p = 2q + 1 premier sûr, g d'ordre q."""
+    """Paramètres publics communs : p = 2q + 1 premier sûr, g generateur de sous groupe  d'ordre q."""
 
     def __init__(self, p: int, q: int, g: int):
         self.p, self.q, self.g = p, q, g
 
     def __repr__(self):
-        return "Domaine(p=%d bits)" % self.p.bit_length()
+        return "Domaine(p=%d bits)" % self.p.bit_length() #retourne combien de bits pour representer l'entier 
 
 
 def generer_domaine(bits: int, drbg: DRBG_GS) -> Domaine:
@@ -695,7 +713,7 @@ def generer_domaine(bits: int, drbg: DRBG_GS) -> Domaine:
     """
     p, q = generer_premier_sur(bits)
     while True:
-        g = exp_mod(drbg.entier_borne(2, p - 2), 2, p)
+        g = exp_mod(drbg.entier_borne(2, p - 2), 2, p) # on calcule entier generé borné entre 2 , p-2 puis eleve au carré mod p 
         if g != 1:
             return Domaine(p, q, g)
 
@@ -703,10 +721,11 @@ def generer_domaine(bits: int, drbg: DRBG_GS) -> Domaine:
 def dans_le_groupe(dom: Domaine, a) -> bool:
     """Vrai si a est un entier du sous-groupe d'ordre q : 1 <= a < p et a^q = 1."""
     return (isinstance(a, int) and not isinstance(a, bool) and 1 <= a < dom.p
-            and exp_mod(a, dom.q, dom.p) == 1)
-
+            and exp_mod(a, dom.q, dom.p) == 1) #SI ENtier inferieur ou egal a p-1 et lui puissance q mod p si == 1 donc appartement au sous groupe 
+  #car g puissance 1 , ... donne tous les elements du sous groupe qui sont inferieure a p et telq ue leurs puissance q mod p donne 1 
 
 def verifier_domaine(dom: Domaine):
+    """on verifie si les parametres de notres domaine sont correctes ou pas (adequates)"""
     """Liste des problèmes du domaine (vide si tout va bien)."""
     problemes = []
     if dom.p != 2 * dom.q + 1:
@@ -715,30 +734,33 @@ def verifier_domaine(dom: Domaine):
         problemes.append("q n'est pas premier")
     if not miller_rabin(dom.p):
         problemes.append("p n'est pas premier")
-    if not dans_le_groupe(dom, dom.g) or dom.g == 1:
+    if not dans_le_groupe(dom, dom.g) or dom.g == 1: # SI g == 1 on peut pas avoir les autres elements + si g n'est pas dans le sous groupe donc pas generateur logique 
         problemes.append("g n'engendre pas le sous-groupe d'ordre q")
     return problemes
 
 
 def elgamal_generer_cles(dom: Domaine, drbg: DRBG_GS):
+    """creation des clés privés et publics avec el gamal depuis le domaine et avec notre generateur aléatoire """
     """Clé ElGamal : x dans [2, q-1], h = g^x mod p. Renvoie (x, h)."""
-    x = drbg.entier_borne(2, dom.q - 1)
-    return x, exp_mod(dom.g, x, dom.p)
+    x = drbg.entier_borne(2, dom.q - 1) #generation de x entre 2 et q -1 aleatoirement 
+    return x, exp_mod(dom.g, x, dom.p) # generation de g^x mod p qui est la clé publique 
 
 
 def elgamal_chiffrer(dom: Domaine, h: int, v: int, drbg: DRBG_GS = None, r: int = None):
+    """ but transformer v en deux chiffrés a , b """ 
     """ElGamal exponentiel : (a, b) = (g^r, g^v * h^r) mod p, r dans [1, q-1].
-
     Le vote v est mis en exposant : le produit de deux chiffrés chiffre la somme.
     """
     if r is None:
-        r = drbg.entier_borne(1, dom.q - 1)
+        r = drbg.entier_borne(1, dom.q - 1) #generation du nombre aleatoire r comme ca rendre chaque iteration different lors du chifffrement 
     a = exp_mod(dom.g, r, dom.p)
-    b = (exp_mod(dom.g, v, dom.p) * exp_mod(h, r, dom.p)) % dom.p
+    b = (exp_mod(dom.g, v, dom.p) * exp_mod(h, r, dom.p)) % dom.p #(g^v  * h^r ) mod p 
     return a, b
 
-
-def elgamal_produit(dom: Domaine, chiffres):
+# ici l'utilité de g expo c'est qu'on dechiffre pas les chiffrés individuellement pour obtenir le resultats 
+# on aggrege les chiffrés pour avoir un resultat f si on le dechiffre on obtien notre valeur souhaité 
+def elgamal_produit(dom: Domaine, chiffres): #chiffres liste des chiffres de votes qu'on va aggreger 
+    """ ici on fait l'aggregation des chiffrés C1 * c2 * c3 """
     """Produit composante par composante : (A, B) = (prod a_i, prod b_i) mod p."""
     A, B = 1, 1
     for a, b in chiffres:
@@ -748,13 +770,13 @@ def elgamal_produit(dom: Domaine, chiffres):
 
 
 def elgamal_dechiffrer_exposant(dom: Domaine, x: int, A: int, B: int) -> int:
-    """c = B * A^(-x) mod p, qui vaut g^T."""
-    return (B * exp_mod(inverse_mod(A, dom.p), x, dom.p)) % dom.p
+    """c = B * A^(-x) mod p, qui vaut g^T pas le T qui est le vote totale non chiffrés aggregé donc ici on retourne le c = g^t mod p """
+    return (B * exp_mod(inverse_mod(A, dom.p), x, dom.p)) % dom.p 
 
 
 def bsgs(c: int, g: int, p: int, borne: int, taille_table: int = None):
+    """baby step giant step permet d'avoir le nombre totale des votes aprés dechiffrement """ 
     """Pas de bébé / pas de géant : T dans [0, borne] tel que g^T = c (mod p), ou None.
-
     m = ceil(sqrt(borne + 1)) ; table des g^j (0 <= j < m), puis on teste
     c * g^(-m*i) pour i = 0, 1, ..., m-1. Coût O(m) en temps et en mémoire.
     """
@@ -764,20 +786,21 @@ def bsgs(c: int, g: int, p: int, borne: int, taille_table: int = None):
     if m is None:
         m = 1
         while m * m < borne + 1:
-            m += 1
+            m += 1 # ici m = entiere(racine(borne+1)) pour diviser la recherche en deux parties les pas bébe et les genatbs 
     table = {}
     valeur = 1
-    for j in range(m):
-        table.setdefault(valeur, j)
+    for j in range(m): #on va construire une table de m elements 
+        table.setdefault(valeur, j) #ici a chaque indice on met valeur * g mod p cad g^j on ajoute la valeur si elle n'existe pas 
         valeur = (valeur * g) % p
-    facteur = exp_mod(inverse_mod(g, p), m, p)  # g^(-m)
-    gamma = c % p
+    facteur = exp_mod(inverse_mod(g, p), m, p)  # g^(-m) mod p  car g^T = c et T = im + j donc g^im+j = c donc g^j = c .g^-im
+    gamma = c % p # c, c *g^{-m}, c *g^{-2m} ...  i: nombre de pas geants , j : cherché dans table de pas bébé 
     for i in range(m + 1):
         j = table.get(gamma)
         if j is not None and i * m + j <= borne:
             return i * m + j
         gamma = (gamma * facteur) % p
     return None
+# si gamme existe dans la table on a eu cbno T = im + j 
 
 
 def partager_secret(dom: Domaine, nb_parts: int, drbg: DRBG_GS):
